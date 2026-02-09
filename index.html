@@ -1,0 +1,328 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Shield, 
+  Lock, 
+  Smartphone, 
+  Fingerprint, 
+  AlertTriangle, 
+  CheckCircle2, 
+  HelpCircle, 
+  MousePointer2, 
+  Info,
+  ScanFace,
+  Globe,
+  Ghost,
+  Sparkles,
+  Loader2,
+  X,
+  Github,
+  BookOpen,
+  ChevronRight
+} from 'lucide-react';
+
+const WORDS = [
+  { id: 1, word: 'FACEID', display: 'Face ID', clue: 'Технологія розпізнавання обличчя.', icon: <ScanFace size={24} />, secretIdx: 0 },
+  { id: 2, word: 'PASSWORD', display: 'Password', clue: 'Секретна комбінація символів.', icon: <Lock size={24} />, secretIdx: 6 }, 
+  { id: 3, word: 'HACKINGOFACCOUNTS', display: 'Hacking of accounts', clue: 'Злам облікових записів.', icon: <Ghost size={24} />, secretIdx: 1 },
+  { id: 4, word: 'TOUCHID', display: 'Touch ID', clue: 'Вхід за відбитком пальця.', icon: <Fingerprint size={24} />, secretIdx: 2 },
+  { id: 5, word: 'HIDETHEPINCODE', display: 'Hide the PIN code', clue: 'Важливо при введенні ПІН-коду.', icon: <Smartphone size={24} />, secretIdx: 2 },
+  { id: 6, word: 'PHONESCAM', display: 'Phone scam', clue: 'Шахрайство телефоном.', icon: <Smartphone size={24} className="text-red-600" />, secretIdx: 5 },
+  { id: 7, word: 'PAYMENTSECURITY', display: 'Payment security', clue: 'Захист грошових переказів.', icon: <Shield size={24} />, secretIdx: 6 },
+  { id: 8, word: 'CHECKINGTHESITE', display: 'Checking the site', clue: 'Перевірка вебадреси.', icon: <Globe size={24} />, secretIdx: 2 },
+  { id: 9, word: 'SCAMMERSTRAP', display: "Scammer's trap", clue: 'Пастки кіберзлочинців.', icon: <AlertTriangle size={24} />, secretIdx: 6 },
+];
+
+const SECRET_WORD = "FRAUDSTER";
+// Центральна колонка для секретної літери (у сітці з 25 колонок)
+const SECRET_COL_POS = 12; 
+
+const NBU_YELLOW = "#FFD500";
+const NBU_BLACK = "#1A1A1A";
+const SECRET_BLUE = "#5b5bd6";
+
+const apiKey = ""; 
+
+export default function App() {
+  const [grid, setGrid] = useState({});
+  const [solved, setSolved] = useState({});
+  const [showResult, setShowResult] = useState(false);
+  const [foundSecret, setFoundSecret] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [knowledgeBase, setKnowledgeBase] = useState([]);
+  const knowledgeRef = useRef(null);
+
+  // Знаходимо візуальну позицію літери в display-рядку
+  const getVisualSecretIdx = (wordObj) => {
+    let letterCount = 0;
+    const chars = wordObj.display.split('');
+    for (let i = 0; i < chars.length; i++) {
+      if (/[a-zA-Z]/.test(chars[i])) {
+        if (letterCount === wordObj.secretIdx) return i;
+        letterCount++;
+      }
+    }
+    return wordObj.secretIdx;
+  };
+
+  const getCleanWord = (display) => display.replace(/[^a-zA-Z]/g, '').toUpperCase();
+
+  const handleInput = (wordId, charIdx, value) => {
+    const key = `${wordId}-${charIdx}`;
+    setGrid(prev => ({ ...prev, [key]: value.toUpperCase().slice(-1) }));
+  };
+
+  const fillRow = (wordObj) => {
+    const cleanLetters = getCleanWord(wordObj.display).split('');
+    const newUpdates = {};
+    cleanLetters.forEach((l, i) => { newUpdates[`${wordObj.id}-${i}`] = l; });
+    setGrid(prev => ({ ...prev, ...newUpdates }));
+  };
+
+  const check = () => {
+    const newSolved = {};
+    WORDS.forEach(w => {
+      const cleanWord = getCleanWord(w.display);
+      const isCorrect = cleanWord.split('').every((l, i) => grid[`${w.id}-${i}`] === l);
+      newSolved[w.id] = isCorrect;
+    });
+    setSolved(newSolved);
+    setShowResult(true);
+    const currentSecret = WORDS.map(w => grid[`${w.id}-${w.secretIdx}`] || '').join('');
+    setFoundSecret(currentSecret === SECRET_WORD);
+  };
+
+  const getAiHelp = async (wordObj) => {
+    if (knowledgeBase.find(item => item.title === wordObj.display)) {
+      knowledgeRef.current?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
+    setAiLoading(true);
+    const userQuery = `Дай пояснення терміну "${wordObj.display}" у контексті платіжної безпеки. Напиши визначення та 1 коротку пораду. Українською мовою.`;
+    // Видалено вступну фразу "Як професійний консультант..."
+    const systemPrompt = "Ти експерт з кібербезпеки НБУ. Відповідай коротко і конкретно. Не використовуй вступних фраз про свою посаду чи роль. Починай одразу з пояснення.";
+
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: userQuery }] }],
+          systemInstruction: { parts: [{ text: systemPrompt }] }
+        })
+      });
+      const result = await response.json();
+      const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "Не вдалося отримати відповідь.";
+      
+      setKnowledgeBase(prev => [{ title: wordObj.display, text, icon: wordObj.icon }, ...prev]);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-neutral-100 p-2 md:p-6 font-sans text-slate-900 selection:bg-yellow-200 text-left">
+      <div className="max-w-6xl mx-auto space-y-6">
+        
+        {/* App Header */}
+        <header className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+          <div style={{ backgroundColor: NBU_YELLOW }} className="h-2 w-full" />
+          <div className="p-6 md:p-8 flex flex-col items-center">
+            <div className="flex items-center gap-4 mb-4">
+              <div className="bg-black text-white px-3 py-1.5 rounded font-bold text-[10px] uppercase tracking-widest leading-tight">
+                Національний<br/>банк України
+              </div>
+              <div className="text-black font-black text-2xl tracking-tighter uppercase px-4 py-1 border-2 border-black italic">
+                #ШахрайГудбай
+              </div>
+            </div>
+            <h1 className="text-2xl md:text-5xl font-black text-slate-900 uppercase tracking-tighter">
+              Платіжна <span className="text-blue-600 underline decoration-yellow-400 decoration-4 underline-offset-8">Безпека</span>
+            </h1>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-left">
+          
+          {/* Main Game Section */}
+          <div className="lg:col-span-8 space-y-6">
+            <div className="bg-white p-4 md:p-10 rounded-3xl border border-slate-200 shadow-xl overflow-hidden relative">
+              <div className="flex items-center justify-between mb-8 border-b border-slate-100 pb-4">
+                <h2 className="text-lg font-black uppercase flex items-center gap-2">
+                  <Shield className="text-blue-600" /> Кросворд
+                </h2>
+                <div className="flex gap-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                  <span className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-sm border border-slate-400 shadow-sm" style={{backgroundColor: SECRET_BLUE}}></div> Секрет</span>
+                </div>
+              </div>
+
+              {/* Precise Grid Layout */}
+              <div className="overflow-x-auto pb-6 custom-scrollbar">
+                <div className="inline-grid gap-y-2 min-w-max pr-4">
+                  {WORDS.map((w) => {
+                    const chars = w.display.split('');
+                    let letterCounter = 0;
+                    const visualIdx = getVisualSecretIdx(w);
+
+                    return (
+                      <div key={w.id} className="grid grid-cols-[80px_repeat(25,40px)] items-center">
+                        {/* Row Header */}
+                        <div className="flex items-center gap-2 pr-2" style={{ gridColumn: 1 }}>
+                          <span className="text-[10px] font-black text-slate-300 w-4">{w.id}</span>
+                          <button 
+                            onClick={() => getAiHelp(w)}
+                            className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-yellow-100 hover:border-yellow-400 border border-slate-100 flex items-center justify-center text-slate-400 hover:text-black transition-all shadow-sm"
+                          >
+                            {React.cloneElement(w.icon, { size: 20 })}
+                          </button>
+                        </div>
+
+                        {/* Cells with absolute horizontal positioning based on secret column */}
+                        {chars.map((char, charIdx) => {
+                          const isLetter = /[a-zA-Z]/.test(char);
+                          // Розрахунок колонки: SECRET_COL_POS (12) + зміщення відносно секретної літери
+                          const col = SECRET_COL_POS + (charIdx - visualIdx);
+                          
+                          if (!isLetter) {
+                            return (
+                              <div key={charIdx} className="w-10 h-10 flex items-center justify-center" style={{ gridColumn: col }}>
+                                {char === ' ' || char === '|' ? <div className="w-1.5 h-6 bg-slate-200 rounded-full" /> : <span className="font-black text-slate-300 text-xl">{char}</span>}
+                              </div>
+                            );
+                          }
+
+                          const inputIdx = letterCounter++;
+                          const isSecret = inputIdx === w.secretIdx;
+                          const val = grid[`${w.id}-${inputIdx}`] || '';
+                          const correct = solved[w.id];
+
+                          return (
+                            <input
+                              key={charIdx}
+                              type="text"
+                              maxLength="1"
+                              value={val}
+                              onChange={(e) => handleInput(w.id, inputIdx, e.target.value)}
+                              className={`w-10 h-10 text-center text-xl font-bold border-2 rounded-xl transition-all outline-none
+                                ${isSecret ? 'border-slate-800 text-white shadow-md' : 'bg-white border-slate-200 text-slate-700'}
+                                ${showResult && correct ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : ''}
+                                ${showResult && !correct && val ? 'border-red-400 bg-red-50' : 'focus:border-yellow-500 focus:ring-4 focus:ring-yellow-100'}
+                              `}
+                              style={{ 
+                                gridColumn: col,
+                                backgroundColor: isSecret ? SECRET_BLUE : 'inherit'
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
+                <div className="flex items-center gap-3 bg-blue-50 px-4 py-2 rounded-2xl border border-blue-100">
+                  {aiLoading ? <Loader2 size={16} className="animate-spin text-blue-600" /> : <Sparkles size={16} className="text-blue-600" />}
+                  <p className="text-[11px] font-bold text-blue-700 uppercase tracking-tight">
+                    {aiLoading ? "Gemini готує пояснення..." : "Натисніть на малюнок для вивчення терміну"}
+                  </p>
+                </div>
+                <button 
+                  onClick={check}
+                  style={{ backgroundColor: NBU_BLACK }}
+                  className="w-full md:w-auto text-white px-10 py-4 rounded-2xl font-black uppercase tracking-widest text-[11px] flex items-center justify-center gap-3 shadow-xl hover:opacity-90 active:scale-95 transition-all"
+                >
+                  <CheckCircle2 size={18} /> Перевірити результат
+                </button>
+              </div>
+            </div>
+
+            {/* Knowledge Base */}
+            <div ref={knowledgeRef} className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden transition-all animate-in fade-in slide-in-from-bottom-4">
+              <div className="bg-slate-900 p-6 text-white flex items-center justify-between">
+                <h3 className="font-black uppercase tracking-widest text-sm flex items-center gap-3">
+                  <BookOpen size={20} className="text-yellow-400" /> База знань
+                </h3>
+              </div>
+              <div className="p-6 space-y-4 max-h-[500px] overflow-y-auto custom-scrollbar">
+                {knowledgeBase.length === 0 ? (
+                  <div className="text-center py-10 text-slate-400">
+                    <p className="text-sm font-medium italic">Натискайте іконки в кросворді, щоб заповнити цей розділ.</p>
+                  </div>
+                ) : (
+                  knowledgeBase.map((item, i) => (
+                    <div key={i} className="group border-b border-slate-100 last:border-0 pb-4 last:pb-0 animate-in fade-in slide-in-from-left-2 duration-500">
+                      <div className="flex items-start gap-4">
+                        <div className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center text-blue-600 shrink-0 border border-slate-100">
+                          {item.icon}
+                        </div>
+                        <div className="space-y-1">
+                          <h4 className="font-black text-sm uppercase text-slate-800 flex items-center gap-2">
+                            {item.title} <ChevronRight size={12} className="text-yellow-500" />
+                          </h4>
+                          <div className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                            {item.text}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Sidebar */}
+          <div className="lg:col-span-4 space-y-6">
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-lg">
+              <h3 className="font-black text-slate-900 text-[11px] uppercase tracking-widest mb-6 flex items-center gap-3">
+                <div style={{ backgroundColor: NBU_YELLOW }} className="w-2 h-6 rounded-full" /> Банк слів
+              </h3>
+              <div className="grid grid-cols-1 gap-2">
+                {WORDS.map(w => (
+                  <button
+                    key={w.id}
+                    onClick={() => fillRow(w)}
+                    className="group text-left px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl text-[12px] font-bold text-slate-600 hover:border-yellow-400 hover:bg-yellow-50 transition-all flex items-center justify-between shadow-sm active:scale-95"
+                  >
+                    <span className="flex items-center gap-3">
+                      <span className="text-slate-300 font-black w-4">{w.id}</span>
+                      {w.display}
+                    </span>
+                    <MousePointer2 size={14} className="opacity-0 group-hover:opacity-100 text-yellow-600" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {foundSecret && (
+              <div style={{ backgroundColor: NBU_YELLOW }} className="p-8 rounded-3xl text-black text-center shadow-xl animate-in zoom-in duration-700 border-4 border-black group">
+                <p className="text-[10px] font-black uppercase tracking-[0.4em] opacity-60 mb-3 tracking-widest">Зашифроване слово:</p>
+                <p className="text-4xl font-black tracking-[0.2em]">{SECRET_WORD}</p>
+                <div className="mt-4 pt-4 border-t border-black/10 text-[10px] font-bold leading-tight italic">
+                  FRAUDSTER (шахрай) — будьте пильними!
+                </div>
+              </div>
+            )}
+          </div>
+
+        </div>
+
+        <footer className="mt-12 mb-16 text-center text-slate-400">
+          <p className="text-[10px] font-black uppercase tracking-[0.6em]">#ШахрайГудбай • НБУ</p>
+        </footer>
+      </div>
+
+      <style>{`
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        @keyframes fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-in { animation: fade-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+      `}</style>
+    </div>
+  );
+}
